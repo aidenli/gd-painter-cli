@@ -7,9 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { Writable } from 'node:stream';
 import { ApiError, request } from './http.mjs';
-import { configPath, DEFAULT_BASE_URL, maskKey, normalizeBaseUrl, resolveConfig, saveConfig } from './config.mjs';
+import { configPath, DEFAULT_BASE_URL, envPath, maskKey, normalizeBaseUrl, resolveConfig, saveCredentials } from './config.mjs';
+import { runWebSetup } from './setup-web.mjs';
 
 const VERSION = '0.1.0';
 const HELP_URL = 'https://gdai.site/settings';
@@ -82,7 +82,7 @@ function printHelp() {
   也可以设置环境变量：GD_PAINTER_API_KEY 和 GD_PAINTER_BASE_URL
 
 命令：
-  gd-painter setup                         配置并验证 API Key
+  gd-painter setup                         打开本地设置页配置 API Key
   gd-painter status                        查看当前连接与脱敏 Key
   gd-painter generate --prompt <文本>      文生图
   gd-painter edit --image <文件> --prompt <文本>
@@ -104,6 +104,7 @@ function printHelp() {
   --idempotency-key <id> 手动指定幂等键
   --timeout <seconds>    等待任务超时，默认 600
   --no-wait              只提交任务，不等待结果
+  --no-open              setup 时只打印本地页面地址，不自动打开浏览器
 
 环境变量：
   GD_PAINTER_API_KEY     优先于配置文件
@@ -119,7 +120,7 @@ function printKeyGuide() {
   1. 打开 ${HELP_URL} 并登录；没有账号时需要管理员邀请创建，项目不开放注册。
   2. 打开「API Keys」，点击「创建 API key」，名称建议填写 AI Agent。
   3. 复制以 gdp_ 开头的完整 Key。
-  4. 运行 gd-painter setup，在本地终端粘贴 Key。
+  4. 运行 gd-painter setup，浏览器会打开本机临时页面；Key 只在本地页面填写。
 
 不要让 agent 把 Key 发到聊天消息里。也可以临时设置：
   export GD_PAINTER_API_KEY=gdp_...
@@ -136,62 +137,36 @@ async function ask(label) {
   }
 }
 
-async function askHidden(label) {
-  let muted = false;
-  const output = new Writable({
-    write(chunk, _encoding, callback) {
-      if (!muted) process.stdout.write(chunk);
-      callback();
-    },
-  });
-  const terminal = createInterface({ input: process.stdin, output, terminal: true });
-  process.stdout.write(label);
-  muted = true;
-  try {
-    return (await terminal.question('')).trim();
-  } finally {
-    muted = false;
-    process.stdout.write('\n');
-    terminal.close();
-  }
-}
-
 async function setupCommand(options) {
   const current = await resolveConfig({ apiKey: value(options, 'api-key'), baseUrl: value(options, 'base-url') });
-  printKeyGuide();
   const providedKey = value(options, 'api-key') || process.env.GD_PAINTER_API_KEY;
-  let apiKey = providedKey || '';
-  let baseUrl = value(options, 'base-url', current.baseUrl);
-  if (!providedKey) {
-    if (!process.stdin.isTTY) {
-      throw new CliError('当前不是交互终端。请使用 --api-key 或 GD_PAINTER_API_KEY。', { exitCode: 2, code: 'MISSING_API_KEY' });
+  if (providedKey) {
+    const config = { apiKey: providedKey.trim(), baseUrl: normalizeBaseUrl(value(options, 'base-url', current.baseUrl)) };
+    process.stderr.write('正在验证 API Key…\n');
+    try {
+      await request(config, 'POST', '/projects/cli', { json: {}, timeoutMs: 30000 });
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : 'API Key 验证失败。';
+      throw new CliError(`API Key 未保存：${message}`, { exitCode: 1, code: 'AUTH_FAILED' });
     }
-    const baseAnswer = await ask(`API Base URL [${current.baseUrl}]: `);
-    const keyAnswer = current.apiKey
-      ? await askHidden(`API Key [留空保留 ${maskKey(current.apiKey)}]: `)
-      : await askHidden('API Key: ');
-    apiKey = (keyAnswer || current.apiKey).trim();
-    baseUrl = baseAnswer || current.baseUrl;
+    const saved = await saveCredentials(config);
+    console.log(JSON.stringify({ ok: true, config_file: saved.file, env_file: saved.envFile, base_url: config.baseUrl, api_key: maskKey(config.apiKey) }, null, 2));
+    return { ...config, ...saved };
   }
-  if (!apiKey) throw new CliError('API Key 不能为空。', { exitCode: 2, code: 'MISSING_API_KEY' });
-  const config = { apiKey, baseUrl: normalizeBaseUrl(baseUrl) };
-  process.stderr.write('正在验证 API Key…\n');
-  try {
-    await request(config, 'POST', '/projects/cli', { json: {}, timeoutMs: 30000 });
-  } catch (error) {
-    const message = error instanceof ApiError ? error.message : 'API Key 验证失败。';
-    throw new CliError(`API Key 未保存：${message}`, { exitCode: 1, code: 'AUTH_FAILED' });
-  }
-  const file = await saveConfig(config);
-  console.log(JSON.stringify({ ok: true, config_file: file, base_url: config.baseUrl, api_key: maskKey(config.apiKey) }, null, 2));
-  return config;
+  const result = await runWebSetup({
+    baseUrl: current.baseUrl,
+    timeoutSeconds: value(options, 'timeout', 600),
+    open: !enabled(options, 'no-open'),
+  });
+  console.log(JSON.stringify({ ok: true, config_file: result.file, env_file: result.envFile, base_url: result.baseUrl, api_key: maskKey(result.apiKey) }, null, 2));
+  return result;
 }
 
 async function ensureCredentials(options) {
   const config = await resolveConfig({ apiKey: value(options, 'api-key'), baseUrl: value(options, 'base-url') });
   if (config.apiKey) return config;
   if (process.stdin.isTTY && process.stdout.isTTY) {
-    const answer = await ask('现在填写 API Key 吗？[Y/n] ');
+    const answer = await ask('现在打开本地设置页配置 API Key 吗？[Y/n] ');
     if (!/^n/i.test(answer)) return setupCommand(options);
   }
   printKeyGuide();
@@ -210,6 +185,7 @@ async function statusCommand(options) {
     api_key: maskKey(config.apiKey),
     source: config.source,
     config_file: config.configFile,
+    env_file: envPath(),
   }, null, 2));
 }
 

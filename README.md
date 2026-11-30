@@ -16,6 +16,8 @@ npm install -g .
 gd-painter setup
 ```
 
+`setup` 会启动一个只监听 `127.0.0.1` 的临时页面并尝试自动打开浏览器。在页面中填写 API Key 和 Base URL，验证成功后页面提示保存完成，本地服务立即关闭。
+
 也可以手动提供：
 
 ```sh
@@ -26,12 +28,21 @@ gd-painter status
 
 说明：npm 包尚未发布；发布后可直接使用 `npm install -g gd-painter-cli` 或 `npx gd-painter-cli`。
 
-`setup` 会验证 key，并把配置写入：
+`setup` 会验证 key，并写入：
 
 - macOS/Linux：`~/.config/gd-painter/config.json`
 - Windows：`%APPDATA%\gd-painter\config.json`
+- 同目录的 `env.sh`：`source ~/.config/gd-painter/env.sh` 后可作为环境变量使用
 
-文件权限尽量设为 `0600`。命令行只显示脱敏 key。
+两个文件权限尽量设为 `0600`。命令行只显示脱敏 key。临时页面使用一次性 token、CSP、POST 表单，不记录请求体。
+
+如果不想自动打开浏览器：
+
+```sh
+gd-painter setup --no-open
+```
+
+终端会打印本地设置页地址。
 
 ## 常用命令
 

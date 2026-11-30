@@ -16,6 +16,10 @@ export function configPath() {
   return path.join(root, 'gd-painter', 'config.json');
 }
 
+export function envPath() {
+  return path.join(path.dirname(configPath()), 'env.sh');
+}
+
 export async function readConfig() {
   try {
     const value = JSON.parse(await readFile(configPath(), 'utf8'));
@@ -31,6 +35,24 @@ export async function saveConfig(config) {
   await writeFile(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   await chmod(file, 0o600).catch(() => {});
   return file;
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+/** 同时写 shell 环境文件，方便其他 CLI 或脚本 source 后复用。 */
+export async function saveCredentials(config) {
+  const file = await saveConfig(config);
+  const envFile = envPath();
+  await mkdir(path.dirname(envFile), { recursive: true });
+  await writeFile(
+    envFile,
+    `export GD_PAINTER_API_KEY=${shellQuote(config.apiKey)}\nexport GD_PAINTER_BASE_URL=${shellQuote(config.baseUrl)}\n`,
+    { mode: 0o600 },
+  );
+  await chmod(envFile, 0o600).catch(() => {});
+  return { file, envFile };
 }
 
 export function normalizeBaseUrl(value) {

@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -71,6 +71,75 @@ test('setup validates key and saves config', async () => {
     const saved = JSON.parse(await readFile(path.join(home, '.config', 'gd-painter', 'config.json'), 'utf8'));
     assert.equal(saved.apiKey, 'gdp_test_key_123456');
     assert.equal(saved.baseUrl, mock.baseUrl);
+    assert.match(await readFile(path.join(home, '.config', 'gd-painter', 'env.sh'), 'utf8'), /GD_PAINTER_API_KEY='gdp_test_key_123456'/);
+  } finally {
+    await close(mock.server);
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('setup serves a local page and saves the submitted key', async () => {
+  const home = await tempHome();
+  const mock = await listen((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url === '/api/projects/cli') {
+      res.end(JSON.stringify({ code: 0, data: { id: 'project-1' } }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ code: 404, message: 'not found' }));
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [bin, 'setup', '--no-open', '--timeout', '30'], {
+        env: {
+          ...process.env,
+          HOME: home,
+          XDG_CONFIG_HOME: path.join(home, '.config'),
+          GD_PAINTER_API_KEY: '',
+          GD_PAINTER_BASE_URL: mock.baseUrl,
+        },
+      });
+      let stderr = '';
+      let submitted = false;
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        reject(new Error('setup process timed out'));
+      }, 5000);
+      child.stderr.on('data', chunk => {
+        stderr += chunk.toString();
+        const match = stderr.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]+/);
+        if (!match || submitted) return;
+        submitted = true;
+        const url = match[0];
+        const token = url.split('/').pop();
+        void (async () => {
+          const page = await fetch(url);
+          assert.equal(page.status, 200);
+          assert.match(await page.text(), /API Key/);
+          const saved = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ csrf: token, baseUrl: mock.baseUrl, apiKey: 'gdp_form_key_123456' }),
+          });
+          const savedText = await saved.text();
+          assert.equal(saved.status, 200, savedText);
+          assert.match(savedText, /配置已保存/);
+        })().catch(error => {
+          child.kill('SIGKILL');
+          reject(error);
+        });
+      });
+      child.on('error', reject);
+      child.on('close', code => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`setup exited ${code}: ${stderr}`));
+      });
+    });
+    const saved = JSON.parse(await readFile(path.join(home, '.config', 'gd-painter', 'config.json'), 'utf8'));
+    assert.equal(saved.apiKey, 'gdp_form_key_123456');
+    assert.match(await readFile(path.join(home, '.config', 'gd-painter', 'env.sh'), 'utf8'), /GD_PAINTER_API_KEY='gdp_form_key_123456'/);
   } finally {
     await close(mock.server);
     await rm(home, { recursive: true, force: true });

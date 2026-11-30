@@ -17,7 +17,9 @@ description: Generate or edit images with the GD Painter CLI. Use when the user 
 2. 打开 `https://gdai.site/settings` 并登录。
 3. 进入「API Keys」，创建名为 `AI Agent` 的 key。
 4. 复制以 `gdp_` 开头的完整 Key。
-5. 在本地终端运行 `gd-painter setup`，由 CLI 在本地接收并验证 Key。
+5. 在本地终端运行 `gd-painter setup`。它会打开一个 `127.0.0.1` 临时页面，让用户在本地表单里填写 Key；不要要求用户把 Key 发到聊天。
+
+如果 CLI 没有自动打开浏览器，读取 stderr 里的 `http://127.0.0.1:.../setup/...` 地址交给用户。
 
 如果 agent 不能运行交互终端，提示用户设置：
 
