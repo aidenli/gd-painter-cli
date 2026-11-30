@@ -1,0 +1,25 @@
+{
+  "name": "gd-painter-cli",
+  "version": "0.1.0",
+  "description": "Command-line and Agent Skill client for GD Painter image generation and editing",
+  "type": "module",
+  "bin": {
+    "gd-painter": "bin/gd-painter.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "skills",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "pack:check": "npm pack --dry-run"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

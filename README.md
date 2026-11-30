@@ -1,0 +1,92 @@
+# GD Painter CLI
+
+面向 AI agent 和命令行的 GD Painter 薄客户端：生成图片、参考图编辑、查询任务和高清放大。
+
+## 第一次使用
+
+1. 账号由管理员邀请创建，项目不开放注册。
+2. 登录 https://gdai.site/settings 。
+3. 打开「API Keys」，创建名为 `AI Agent` 的 key。
+4. 复制完整的 `gdp_...`，在本地终端运行：
+
+```sh
+npx github:aidenli/gd-painter-cli setup
+```
+
+也可以手动提供：
+
+```sh
+GD_PAINTER_API_KEY=gdp_xxx \
+GD_PAINTER_BASE_URL=https://gdai.site/api \
+npx github:aidenli/gd-painter-cli status
+```
+
+`setup` 会验证 key，并把配置写入：
+
+- macOS/Linux：`~/.config/gd-painter/config.json`
+- Windows：`%APPDATA%\gd-painter\config.json`
+
+文件权限尽量设为 `0600`。命令行只显示脱敏 key。
+
+## 常用命令
+
+```sh
+# 文生图
+gd-painter generate --prompt "产品摄影，浅灰背景，柔和棚拍光" --output result.png
+
+# 使用系统提示词预设
+gd-painter generate --preset character-sheet --prompt "换成蓝衣服" --output sheet.png
+
+# 参考图编辑
+gd-painter edit --image ./input.png --prompt "把背景换成浅灰色" --output edited.png
+
+# 只提交任务，不等待
+gd-painter generate --prompt "海报" --no-wait
+
+# 查询任务
+gd-painter task --project <project-id> --task <task-id>
+
+# 高清放大
+gd-painter upscale --project <project-id> --task <task-id> --index 0 --method klein --output large.png
+```
+
+成功输出为 JSON，包含 `task_id`、`project_id`、`status`、`assets` 和可选的 `output`。错误输出到 stderr，并带非 0 退出码：
+
+- `2`：缺少/无效配置
+- `3`：任务失败
+- `4`：任务超时或不存在
+
+## Agent Skill
+
+把 `skills/gd-painter` 复制到你的 agent 技能目录，例如：
+
+```sh
+mkdir -p ~/.agents/skills
+cp -R skills/gd-painter ~/.agents/skills/
+```
+
+Skill 会要求 agent：
+
+- 不在聊天里索要或复述 API Key；
+- 首次使用时引导用户打开 `https://gdai.site/settings` 获取 key，并运行本地 `gd-painter setup`；
+- 用 `--output` 保存结果、用 JSON 字段读取任务结果；
+- 任务失败或超时后先查询 `task get`，不要盲目重复付费提交。
+
+## 配置优先级
+
+```text
+--api-key / --base-url
+  > GD_PAINTER_API_KEY / GD_PAINTER_BASE_URL
+  > 用户配置文件
+  > 默认 https://gdai.site/api
+```
+
+## 开发
+
+```sh
+npm test
+npm run pack:check
+node bin/gd-painter.mjs --help
+```
+
+本项目只包含 CLI 和 Agent Skill，不复制服务端生图、任务队列或存储逻辑。

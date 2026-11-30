@@ -1,0 +1,125 @@
+/**
+ * 模块：CLI 回归测试
+ * 业务：用本地 mock server 验证首次缺 Key 引导、non-interactive setup 和生成任务 JSON。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import os from 'node:os';
+import path from 'node:path';
+
+const execFileAsync = promisify(execFile);
+const bin = path.resolve('bin/gd-painter.mjs');
+
+async function listen(handler) {
+  const server = createServer(handler);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  return { server, baseUrl: `http://127.0.0.1:${address.port}/api` };
+}
+
+async function close(server) {
+  await new Promise(resolve => server.close(resolve));
+}
+
+async function tempHome() {
+  return mkdtemp(path.join(os.tmpdir(), 'gd-painter-cli-'));
+}
+
+test('missing key prints setup path and exits 2', async () => {
+  const home = await tempHome();
+  try {
+    await assert.rejects(
+      execFileAsync(process.execPath, [bin, 'generate', '--prompt', 'test'], {
+        env: { ...process.env, HOME: home, GD_PAINTER_API_KEY: '', GD_PAINTER_BASE_URL: '' },
+      }),
+      error => {
+        assert.equal(error.code, 2);
+        assert.match(error.stderr, /gdai\.site\/settings/);
+        assert.match(error.stderr, /gd-painter setup/);
+        return true;
+      },
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('setup validates key and saves config', async () => {
+  const home = await tempHome();
+  let called = false;
+  const mock = await listen((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url === '/api/projects/cli') {
+      called = true;
+      res.end(JSON.stringify({ code: 0, data: { id: 'project-1' } }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ code: 404, message: 'not found' }));
+  });
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [
+      bin, 'setup', '--api-key', 'gdp_test_key_123456', '--base-url', mock.baseUrl,
+    ], { env: { ...process.env, HOME: home } });
+    assert.equal(called, true);
+    assert.match(stdout, /"ok": true/);
+    const saved = JSON.parse(await readFile(path.join(home, '.config', 'gd-painter', 'config.json'), 'utf8'));
+    assert.equal(saved.apiKey, 'gdp_test_key_123456');
+    assert.equal(saved.baseUrl, mock.baseUrl);
+  } finally {
+    await close(mock.server);
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('generate submits a preset task and returns result JSON', async () => {
+  const home = await tempHome();
+  let taskPayload;
+  const mock = await listen(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url === '/api/projects/cli') {
+      res.end(JSON.stringify({ code: 0, data: { id: 'project-1' } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/tasks') {
+      taskPayload = body;
+      res.end(JSON.stringify({ code: 0, data: { id: 'task-1', status: 'queued' } }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/projects/project-1/tasks') {
+      res.end(JSON.stringify({ code: 0, data: [{ id: 'task-1', status: 'succeeded', result: { assets: [{ url: 'https://example.test/result.png', mime_type: 'image/png' }] } }] }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ code: 404, message: 'not found' }));
+  });
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [
+      bin, 'generate', '--prompt', '补充蓝衣服', '--preset', 'character-sheet', '--no-wait',
+    ], {
+      env: {
+        ...process.env,
+        HOME: home,
+        GD_PAINTER_API_KEY: 'gdp_test_key_123456',
+        GD_PAINTER_BASE_URL: mock.baseUrl,
+      },
+    });
+    assert.equal(taskPayload.recipeId, 'character-sheet');
+    assert.equal(taskPayload.prompt, '补充蓝衣服');
+    const result = JSON.parse(stdout);
+    assert.equal(result.ok, true);
+    assert.equal(result.task_id, 'task-1');
+    assert.equal(result.project_id, 'project-1');
+  } finally {
+    await close(mock.server);
+    await rm(home, { recursive: true, force: true });
+  }
+});
