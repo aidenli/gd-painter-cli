@@ -7,21 +7,24 @@ description: Generate or edit images with the GD Painter CLI. Use when the user 
 
 使用 `gd-painter` CLI 把生图任务提交到 GD Painter。所有生成都通过用户自己的 API Key 计费和隔离。
 
-## 首次使用：先拿 Key，再本地填写
+## 首次使用：直接运行命令，让 CLI 打开设置页
 
-如果 `gd-painter status` 报缺少 API Key，不要让用户把 Key 粘贴到聊天里，也不要伪造 Key。
+如果还没有 API Key，不要让用户把 Key 粘贴到聊天里，也不要让用户先执行 `gd-painter setup`。
 
-向用户说明并停下：
+直接运行用户本来要执行的 `gd-painter generate` 或 `gd-painter edit`。缺少 Key 时 CLI 会：
 
-1. 账号由管理员邀请创建，项目不开放注册。
-2. 打开 `https://gdai.site/settings` 并登录。
-3. 进入「API Keys」，创建名为 `AI Agent` 的 key。
-4. 复制以 `gdp_` 开头的完整 Key。
-5. 在本地终端运行 `gd-painter setup`。它会打开一个 `127.0.0.1` 临时页面，页面固定使用 `https://gdai.site/api`，让用户在本地表单里只填写 Key；不要要求用户把 Key 发到聊天。
+1. 自动启动只监听 `127.0.0.1` 的临时设置页，并尝试打开浏览器。
+2. 页面固定使用 `https://gdai.site/api`，让用户只填写 Key。
+3. 验证成功后自动保存配置、关闭页面，然后**继续执行原来的生图命令**。
 
-如果 CLI 没有自动打开浏览器，读取 stderr 里的 `http://127.0.0.1:.../setup/...` 地址交给用户。
+如果 CLI 没有自动打开浏览器，读取 stderr 里的 `http://127.0.0.1:.../setup/...` 地址交给用户。用户从哪里获取 Key：
 
-如果 agent 不能运行交互终端，提示用户设置：
+- 账号由管理员邀请创建，项目不开放注册。
+- 登录 `https://gdai.site/settings`。
+- 进入「API Keys」，创建名为 `AI Agent` 的 key。
+- 复制以 `gdp_` 开头的完整 Key，粘贴到本机设置页。
+
+只有用户明确要求跳过网页时，才提示设置环境变量：
 
 ```sh
 export GD_PAINTER_API_KEY=gdp_...

@@ -6,7 +6,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { ApiError, request } from './http.mjs';
 import { configPath, DEFAULT_BASE_URL, envPath, maskKey, normalizeBaseUrl, resolveConfig, saveCredentials } from './config.mjs';
 import { runWebSetup } from './setup-web.mjs';
@@ -78,7 +77,7 @@ function printHelp() {
 第一次使用：
   1. 打开 ${HELP_URL} 并登录（账号由管理员邀请创建，不开放注册）
   2. 进入「API Keys」，创建一个名为 AI Agent 的 key
-  3. 复制 gdp_...，运行：gd-painter setup
+  3. 复制 gdp_...；直接运行 generate/edit，首次缺少 Key 时会自动打开本地设置页
   也可以设置环境变量：GD_PAINTER_API_KEY 和 GD_PAINTER_BASE_URL
 
 命令：
@@ -113,32 +112,6 @@ function printHelp() {
 配置路径：${configPath()}`);
 }
 
-function printKeyGuide() {
-  const envLines = process.platform === 'win32'
-    ? `  $env:GD_PAINTER_API_KEY = 'gdp_...'\n  $env:GD_PAINTER_BASE_URL = '${DEFAULT_BASE_URL}'`
-    : `  export GD_PAINTER_API_KEY=gdp_...\n  export GD_PAINTER_BASE_URL=${DEFAULT_BASE_URL}`;
-  process.stderr.write(`未配置 GD Painter API Key。
-
-获取方式：
-  1. 打开 ${HELP_URL} 并登录；没有账号时需要管理员邀请创建，项目不开放注册。
-  2. 打开「API Keys」，点击「创建 API key」，名称建议填写 AI Agent。
-  3. 复制以 gdp_ 开头的完整 Key。
-  4. 运行 gd-painter setup，浏览器会打开本机临时页面；Key 只在本地页面填写。
-
-不要让 agent 把 Key 发到聊天消息里。也可以临时设置：
-${envLines}
-`);
-}
-
-async function ask(label) {
-  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  try {
-    return (await terminal.question(label)).trim();
-  } finally {
-    terminal.close();
-  }
-}
-
 async function setupCommand(options) {
   const providedKey = value(options, 'api-key') || process.env.GD_PAINTER_API_KEY;
   // setup 默认写生产地址；只有显式 --base-url 才用于自建/本地开发。
@@ -168,26 +141,23 @@ async function setupCommand(options) {
 async function ensureCredentials(options) {
   const config = await resolveConfig({ apiKey: value(options, 'api-key'), baseUrl: value(options, 'base-url') });
   if (config.apiKey) return config;
-  if (process.stdin.isTTY && process.stdout.isTTY) {
-    const answer = await ask('现在打开本地设置页配置 API Key 吗？[Y/n] ');
-    if (!/^n/i.test(answer)) return setupCommand(options);
-  }
-  printKeyGuide();
-  throw new CliError('未配置 API Key。', { exitCode: 2, code: 'MISSING_API_KEY' });
+  // 缺 Key 时自动打开本机设置页；用户提交成功后才继续原命令。
+  const saved = await runWebSetup({
+    baseUrl: value(options, 'base-url', DEFAULT_BASE_URL),
+    timeoutSeconds: value(options, 'timeout', 600),
+    open: !enabled(options, 'no-open'),
+  });
+  return saved;
 }
 
 async function statusCommand(options) {
-  const config = await resolveConfig({ apiKey: value(options, 'api-key'), baseUrl: value(options, 'base-url') });
-  if (!config.apiKey) {
-    printKeyGuide();
-    throw new CliError('未配置 API Key。', { exitCode: 2, code: 'MISSING_API_KEY' });
-  }
+  const config = await ensureCredentials(options);
   console.log(JSON.stringify({
     ok: true,
     base_url: config.baseUrl,
     api_key: maskKey(config.apiKey),
-    source: config.source,
-    config_file: config.configFile,
+    source: config.source || 'setup',
+    config_file: config.configFile || config.file,
     env_file: envPath(),
   }, null, 2));
 }

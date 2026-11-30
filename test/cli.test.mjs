@@ -31,21 +31,78 @@ async function tempHome() {
   return mkdtemp(path.join(os.tmpdir(), 'gd-painter-cli-'));
 }
 
-test('missing key prints setup path and exits 2', async () => {
+test('missing key opens setup page automatically and continues generation', async () => {
   const home = await tempHome();
+  let taskPayload;
+  const mock = await listen(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url === '/api/projects/cli') {
+      res.end(JSON.stringify({ code: 0, data: { id: 'project-1' } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/tasks') {
+      taskPayload = body;
+      res.end(JSON.stringify({ code: 0, data: { id: 'task-1', status: 'queued' } }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ code: 404, message: 'not found' }));
+  });
   try {
-    await assert.rejects(
-      execFileAsync(process.execPath, [bin, 'generate', '--prompt', 'test'], {
-        env: { ...process.env, HOME: home, GD_PAINTER_API_KEY: '', GD_PAINTER_BASE_URL: '' },
-      }),
-      error => {
-        assert.equal(error.code, 2);
-        assert.match(error.stderr, /gdai\.site\/settings/);
-        assert.match(error.stderr, /gd-painter setup/);
-        return true;
-      },
-    );
+    let stdout = '';
+    await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [
+        bin, 'generate', '--prompt', 'first run', '--no-wait',
+        '--no-open', '--timeout', '30', '--base-url', mock.baseUrl,
+      ], {
+        env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), GD_PAINTER_API_KEY: '' },
+      });
+      let stderr = '';
+      let submitted = false;
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        reject(new Error('auto setup timed out'));
+      }, 5000);
+      child.stdout.on('data', chunk => {
+        stdout += chunk.toString();
+      });
+      child.stderr.on('data', chunk => {
+        stderr += chunk.toString();
+        const match = stderr.match(/http:\/\/127\.0\.0\.1:\d+\/setup\/[a-f0-9]+/);
+        if (!match || submitted) return;
+        submitted = true;
+        const url = match[0];
+        const token = url.split('/').pop();
+        void (async () => {
+          assert.equal((await fetch(url)).status, 200);
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ csrf: token, apiKey: 'gdp_auto_setup_key' }),
+          });
+          assert.equal(response.status, 200, await response.text());
+        })().catch(error => {
+          child.kill('SIGKILL');
+          reject(error);
+        });
+      });
+      child.on('error', reject);
+      child.on('close', code => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`generate exited ${code}: ${stderr}`));
+      });
+    });
+    assert.equal(taskPayload.prompt, 'first run');
+    assert.equal(JSON.parse(stdout).task_id, 'task-1');
+    const saved = JSON.parse(await readFile(path.join(home, '.config', 'gd-painter', 'config.json'), 'utf8'));
+    assert.equal(saved.apiKey, 'gdp_auto_setup_key');
+    assert.equal(saved.baseUrl, mock.baseUrl);
   } finally {
+    await close(mock.server);
     await rm(home, { recursive: true, force: true });
   }
 });

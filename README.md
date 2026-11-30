@@ -7,16 +7,16 @@
 1. 账号由管理员邀请创建，项目不开放注册。
 2. 登录 https://gdai.site/settings 。
 3. 打开「API Keys」，创建名为 `AI Agent` 的 key。
-4. 复制完整的 `gdp_...`，安装 CLI 后运行：
+4. 复制完整的 `gdp_...`，安装 CLI 后直接运行第一次生图：
 
 ```sh
 git clone https://github.com/aidenli/gd-painter-cli.git
 cd gd-painter-cli
 npm install -g .
-gd-painter setup
+gd-painter generate --prompt "产品摄影，浅灰背景，柔和棚拍光"
 ```
 
-`setup` 会启动一个只监听 `127.0.0.1` 的临时页面并尝试自动打开浏览器。页面固定使用生产地址 `https://gdai.site/api`，只填写 API Key；验证成功后提示保存完成，本地服务立即关闭。
+首次缺少 API Key 时，`generate/edit` 会自动启动只监听 `127.0.0.1` 的临时页面并尝试打开浏览器。页面固定使用 `https://gdai.site/api`，只填写 API Key；验证成功后自动保存、关闭页面，并继续执行原来的生图命令，不需要先运行 `gd-painter setup`。
 
 也可以手动提供：
 
@@ -28,7 +28,7 @@ gd-painter status
 
 说明：npm 包尚未发布；发布后可直接使用 `npm install -g gd-painter-cli` 或 `npx gd-painter-cli`。
 
-`setup` 会验证 key，并写入：
+配置会写入：
 
 - macOS/Linux：`~/.config/gd-painter/config.json`
 - Windows：`%APPDATA%\gd-painter\config.json`
