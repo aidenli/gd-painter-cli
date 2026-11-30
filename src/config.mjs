@@ -17,7 +17,7 @@ export function configPath() {
 }
 
 export function envPath() {
-  return path.join(path.dirname(configPath()), 'env.sh');
+  return path.join(path.dirname(configPath()), process.platform === 'win32' ? 'env.ps1' : 'env.sh');
 }
 
 export async function readConfig() {
@@ -41,16 +41,24 @@ function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
+function powershellQuote(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+/** 同一份凭据同时产出当前位置可 source/dot-source 的环境文件。 */
+export function envFileContents(config, platform = process.platform) {
+  if (platform === 'win32') {
+    return `$env:GD_PAINTER_API_KEY = ${powershellQuote(config.apiKey)}\n$env:GD_PAINTER_BASE_URL = ${powershellQuote(config.baseUrl)}\n`;
+  }
+  return `export GD_PAINTER_API_KEY=${shellQuote(config.apiKey)}\nexport GD_PAINTER_BASE_URL=${shellQuote(config.baseUrl)}\n`;
+}
+
 /** 同时写 shell 环境文件，方便其他 CLI 或脚本 source 后复用。 */
 export async function saveCredentials(config) {
   const file = await saveConfig(config);
   const envFile = envPath();
   await mkdir(path.dirname(envFile), { recursive: true });
-  await writeFile(
-    envFile,
-    `export GD_PAINTER_API_KEY=${shellQuote(config.apiKey)}\nexport GD_PAINTER_BASE_URL=${shellQuote(config.baseUrl)}\n`,
-    { mode: 0o600 },
-  );
+  await writeFile(envFile, envFileContents(config), { mode: 0o600 });
   await chmod(envFile, 0o600).catch(() => {});
   return { file, envFile };
 }

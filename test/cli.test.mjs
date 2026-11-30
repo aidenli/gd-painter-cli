@@ -10,6 +10,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
+import { envFileContents } from '../src/config.mjs';
 
 const execFileAsync = promisify(execFile);
 const bin = path.resolve('bin/gd-painter.mjs');
@@ -91,7 +92,7 @@ test('setup serves a local page and saves the submitted key', async () => {
   });
   try {
     await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [bin, 'setup', '--no-open', '--timeout', '30'], {
+      const child = spawn(process.execPath, [bin, 'setup', '--no-open', '--timeout', '30', '--base-url', mock.baseUrl], {
         env: {
           ...process.env,
           HOME: home,
@@ -120,7 +121,7 @@ test('setup serves a local page and saves the submitted key', async () => {
           const saved = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({ csrf: token, baseUrl: mock.baseUrl, apiKey: 'gdp_form_key_123456' }),
+            body: new URLSearchParams({ csrf: token, apiKey: 'gdp_form_key_123456' }),
           });
           const savedText = await saved.text();
           assert.equal(saved.status, 200, savedText);
@@ -144,6 +145,12 @@ test('setup serves a local page and saves the submitted key', async () => {
     await close(mock.server);
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test('windows environment file uses PowerShell assignments', () => {
+  const text = envFileContents({ apiKey: "gdp_a'b", baseUrl: 'https://gdai.site/api' }, 'win32');
+  assert.match(text, /^\$env:GD_PAINTER_API_KEY = 'gdp_a''b'/m);
+  assert.match(text, /^\$env:GD_PAINTER_BASE_URL = 'https:\/\/gdai\.site\/api'/m);
 });
 
 test('generate submits a preset task and returns result JSON', async () => {

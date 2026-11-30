@@ -35,6 +35,7 @@ h1{font-size:23px;line-height:1.25;margin:0 0 3px}
 .steps{margin:20px 0;padding:14px 16px 14px 34px;border:1px solid #303845;border-radius:10px;background:#12161d;color:#b8c1d0;font-size:13px}
 .steps li+li{margin-top:6px}
 .steps a{color:#9bb8ff}
+.inline{display:inline;margin:0;padding:2px 6px}
 .field{display:grid;gap:6px;margin-top:18px}
 label{font-weight:600;color:#dce3ef;font-size:13px}
 .hint{margin:0;color:#8d98aa;font-size:12px;line-height:1.5}
@@ -67,11 +68,7 @@ ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 </ol>
 <form method="post" action="/setup/${token}" aria-labelledby="page-title">
   <input type="hidden" name="csrf" value="${token}">
-  <div class="field">
-    <label for="base-url">API Base URL</label>
-    <p class="hint" id="base-hint">通常保持默认即可。</p>
-    <input id="base-url" name="baseUrl" type="url" value="${escapeHtml(baseUrl)}" required autocomplete="url" spellcheck="false" aria-describedby="base-hint">
-  </div>
+  <p class="hint">API 地址：<code class="inline">${escapeHtml(baseUrl)}</code></p>
   <div class="field">
     <label for="api-key">API Key</label>
     <p class="hint" id="key-hint">只提交到本机临时服务，不会写入页面 URL 或日志。</p>
@@ -86,11 +83,12 @@ ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 }
 
 function successPage({ configFile, envFile }) {
+  const envCommand = process.platform === 'win32' ? `. "${envFile}"` : `source ${envFile}`;
   return pageShell('配置完成', `
 <header><span class="mark" aria-hidden="true">G</span><div><h1>配置已保存</h1><p class="sub">GD Painter CLI 已可以使用</p></div></header>
 <p class="success" role="status">API Key 已验证并保存。可以关闭此页面。</p>
 <p class="hint">CLI 配置：</p><code>${escapeHtml(configFile)}</code>
-<p class="hint">Shell 环境文件：</p><code>source ${escapeHtml(envFile)}</code>
+<p class="hint">环境文件：</p><code>${escapeHtml(envCommand)}</code>
 <p class="note">在终端运行 <code>gd-painter status</code> 查看脱敏连接信息。</p>`);
 }
 
@@ -165,7 +163,8 @@ export async function runWebSetup({ baseUrl, timeoutSeconds = 600, open = true }
         return;
       }
       const apiKey = (form.get('apiKey') || '').trim();
-      const submittedBase = normalizeBaseUrl(form.get('baseUrl') || baseUrl);
+      // Base URL 固定使用 CLI 配置/默认值，设置页不再接受本地路径输入。
+      const submittedBase = normalizeBaseUrl(baseUrl);
       if (!apiKey) {
         sendHtml(res, 400, formPage({ token, baseUrl: submittedBase, error: '请输入 API Key。' }));
         return;

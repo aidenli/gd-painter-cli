@@ -16,7 +16,7 @@ npm install -g .
 gd-painter setup
 ```
 
-`setup` 会启动一个只监听 `127.0.0.1` 的临时页面并尝试自动打开浏览器。在页面中填写 API Key 和 Base URL，验证成功后页面提示保存完成，本地服务立即关闭。
+`setup` 会启动一个只监听 `127.0.0.1` 的临时页面并尝试自动打开浏览器。页面固定使用生产地址 `https://gdai.site/api`，只填写 API Key；验证成功后提示保存完成，本地服务立即关闭。
 
 也可以手动提供：
 
@@ -32,7 +32,8 @@ gd-painter status
 
 - macOS/Linux：`~/.config/gd-painter/config.json`
 - Windows：`%APPDATA%\gd-painter\config.json`
-- 同目录的 `env.sh`：`source ~/.config/gd-painter/env.sh` 后可作为环境变量使用
+- macOS/Linux：同目录的 `env.sh`，可 `source ~/.config/gd-painter/env.sh`
+- Windows：同目录的 `env.ps1`，可在 PowerShell 中 `. "$env:APPDATA\gd-painter\env.ps1"`
 
 两个文件权限尽量设为 `0600`。命令行只显示脱敏 key。临时页面使用一次性 token、CSP、POST 表单，不记录请求体。
 
@@ -43,6 +44,8 @@ gd-painter setup --no-open
 ```
 
 终端会打印本地设置页地址。
+
+默认 Base URL 固定为 `https://gdai.site/api`。只有自建服务或本地开发时才用 `--base-url` 覆盖。
 
 ## 常用命令
 

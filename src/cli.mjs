@@ -114,6 +114,9 @@ function printHelp() {
 }
 
 function printKeyGuide() {
+  const envLines = process.platform === 'win32'
+    ? `  $env:GD_PAINTER_API_KEY = 'gdp_...'\n  $env:GD_PAINTER_BASE_URL = '${DEFAULT_BASE_URL}'`
+    : `  export GD_PAINTER_API_KEY=gdp_...\n  export GD_PAINTER_BASE_URL=${DEFAULT_BASE_URL}`;
   process.stderr.write(`未配置 GD Painter API Key。
 
 获取方式：
@@ -123,8 +126,7 @@ function printKeyGuide() {
   4. 运行 gd-painter setup，浏览器会打开本机临时页面；Key 只在本地页面填写。
 
 不要让 agent 把 Key 发到聊天消息里。也可以临时设置：
-  export GD_PAINTER_API_KEY=gdp_...
-  export GD_PAINTER_BASE_URL=${DEFAULT_BASE_URL}
+${envLines}
 `);
 }
 
@@ -138,10 +140,11 @@ async function ask(label) {
 }
 
 async function setupCommand(options) {
-  const current = await resolveConfig({ apiKey: value(options, 'api-key'), baseUrl: value(options, 'base-url') });
   const providedKey = value(options, 'api-key') || process.env.GD_PAINTER_API_KEY;
+  // setup 默认写生产地址；只有显式 --base-url 才用于自建/本地开发。
+  const setupBaseUrl = normalizeBaseUrl(value(options, 'base-url', DEFAULT_BASE_URL));
   if (providedKey) {
-    const config = { apiKey: providedKey.trim(), baseUrl: normalizeBaseUrl(value(options, 'base-url', current.baseUrl)) };
+    const config = { apiKey: providedKey.trim(), baseUrl: setupBaseUrl };
     process.stderr.write('正在验证 API Key…\n');
     try {
       await request(config, 'POST', '/projects/cli', { json: {}, timeoutMs: 30000 });
@@ -154,7 +157,7 @@ async function setupCommand(options) {
     return { ...config, ...saved };
   }
   const result = await runWebSetup({
-    baseUrl: current.baseUrl,
+    baseUrl: setupBaseUrl,
     timeoutSeconds: value(options, 'timeout', 600),
     open: !enabled(options, 'no-open'),
   });
