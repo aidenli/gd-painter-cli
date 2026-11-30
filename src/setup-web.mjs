@@ -196,7 +196,7 @@ export async function runWebSetup({ baseUrl, timeoutSeconds = 600, open = true }
     server.closeAllConnections?.();
     server.close(() => error ? settle.reject(error) : settle.resolve(done));
   };
-  process.stderr.write(`API Key 设置页：${url}\n完成后会自动关闭本地服务。\n`);
+  process.stderr.write(`GD_PAINTER_SETUP_URL=${url}\n如果浏览器没有自动打开，请手动打开上面的地址。\n完成后会自动关闭本地服务。\n`);
   if (open) openBrowser(url);
   timer = setTimeout(() => finish(new Error('等待填写 API Key 超时。')), Math.max(30, Number(timeoutSeconds) || 600) * 1000);
   return await result;

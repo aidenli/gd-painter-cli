@@ -16,7 +16,7 @@ npm install -g .
 gd-painter generate --prompt "产品摄影，浅灰背景，柔和棚拍光"
 ```
 
-首次缺少 API Key 时，`generate/edit` 会自动启动只监听 `127.0.0.1` 的临时页面并尝试打开浏览器。页面固定使用 `https://gdai.site/api`，只填写 API Key；验证成功后自动保存、关闭页面，并继续执行原来的生图命令，不需要先运行 `gd-painter setup`。
+首次缺少 API Key 时，`generate/edit` 会自动启动只监听 `127.0.0.1` 的临时页面并尝试打开浏览器。CLI 会把地址打印成 `GD_PAINTER_SETUP_URL=http://127.0.0.1:...`；即使浏览器没有自动打开，也可以手动访问这个地址。页面固定使用 `https://gdai.site/api`，只填写 API Key；验证成功后自动保存、关闭页面，并继续执行原来的生图命令，不需要先运行 `gd-painter setup`。
 
 也可以手动提供：
 
