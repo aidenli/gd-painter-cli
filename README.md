@@ -7,10 +7,13 @@
 1. 账号由管理员邀请创建，项目不开放注册。
 2. 登录 https://gdai.site/settings 。
 3. 打开「API Keys」，创建名为 `AI Agent` 的 key。
-4. 复制完整的 `gdp_...`，在本地终端运行：
+4. 复制完整的 `gdp_...`，安装 CLI 后运行：
 
 ```sh
-npx github:aidenli/gd-painter-cli setup
+git clone https://github.com/aidenli/gd-painter-cli.git
+cd gd-painter-cli
+npm install -g .
+gd-painter setup
 ```
 
 也可以手动提供：
@@ -18,8 +21,10 @@ npx github:aidenli/gd-painter-cli setup
 ```sh
 GD_PAINTER_API_KEY=gdp_xxx \
 GD_PAINTER_BASE_URL=https://gdai.site/api \
-npx github:aidenli/gd-painter-cli status
+gd-painter status
 ```
+
+说明：npm 包尚未发布；发布后可直接使用 `npm install -g gd-painter-cli` 或 `npx gd-painter-cli`。
 
 `setup` 会验证 key，并把配置写入：
 
