@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
@@ -208,6 +208,38 @@ test('windows environment file uses PowerShell assignments', () => {
   const text = envFileContents({ apiKey: "gdp_a'b", baseUrl: 'https://gdai.site/api' }, 'win32');
   assert.match(text, /^\$env:GD_PAINTER_API_KEY = 'gdp_a''b'/m);
   assert.match(text, /^\$env:GD_PAINTER_BASE_URL = 'https:\/\/gdai\.site\/api'/m);
+});
+
+test('config falls back to temp dir when home config is not writable', async () => {
+  const home = await tempHome();
+  const blocked = path.join(home, 'blocked-config');
+  const temp = path.join(home, 'tmp');
+  await Promise.all([
+    writeFile(blocked, 'not a directory'),
+    mkdir(temp, { recursive: true }),
+  ]);
+  const mock = await listen((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url === '/api/projects/cli') {
+      res.end(JSON.stringify({ code: 0, data: { id: 'project-1' } }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ code: 404, message: 'not found' }));
+  });
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [
+      bin, 'setup', '--api-key', 'gdp_fallback_key', '--base-url', mock.baseUrl,
+    ], {
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: blocked, TMPDIR: temp, GD_PAINTER_API_KEY: '' },
+    });
+    const saved = JSON.parse(stdout);
+    assert.match(saved.config_file, new RegExp(`${path.sep}tmp${path.sep}gd-painter${path.sep}config\\.json$`));
+    assert.equal(JSON.parse(await readFile(path.join(temp, 'gd-painter', 'config.json'), 'utf8')).apiKey, 'gdp_fallback_key');
+  } finally {
+    await close(mock.server);
+    await rm(home, { recursive: true, force: true });
+  }
 });
 
 test('generate submits a preset task and returns result JSON', async () => {

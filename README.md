@@ -37,6 +37,8 @@ gd-painter status
 
 两个文件权限尽量设为 `0600`。命令行只显示脱敏 key。临时页面使用一次性 token、CSP、POST 表单，不记录请求体。
 
+如果 agent 沙箱不允许写用户目录，配置会自动回退到 `$TMPDIR/gd-painter` 或当前目录 `.gd-painter`；设置页和 `status` 会显示实际路径。
+
 如果不想自动打开浏览器：
 
 ```sh

@@ -109,7 +109,7 @@ function printHelp() {
   GD_PAINTER_API_KEY     优先于配置文件
   GD_PAINTER_BASE_URL    默认 ${DEFAULT_BASE_URL}
 
-配置路径：${configPath()}`);
+配置路径：${configPath()}（不可写时自动回退到临时目录或当前目录）`);
 }
 
 async function setupCommand(options) {
@@ -158,7 +158,7 @@ async function statusCommand(options) {
     api_key: maskKey(config.apiKey),
     source: config.source || 'setup',
     config_file: config.configFile || config.file,
-    env_file: envPath(),
+    env_file: config.envFile || envPath(),
   }, null, 2));
 }
 

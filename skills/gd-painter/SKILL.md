@@ -17,6 +17,8 @@ description: Generate or edit images with the GD Painter CLI. Use when the user 
 2. 页面固定使用 `https://gdai.site/api`，让用户只填写 Key。
 3. 验证成功后自动保存配置、关闭页面，然后**继续执行原来的生图命令**。
 
+如果 agent 沙箱不允许写用户目录，CLI 会自动回退到 `$TMPDIR/gd-painter` 或当前目录 `.gd-painter`，并在页面和 `status` 中显示实际配置路径。
+
 无论浏览器是否自动打开，都必须读取 stderr 里以 `GD_PAINTER_SETUP_URL=` 开头的那一行，并把完整 URL 立即返回给用户。自动打开浏览器可能失败，不能假设用户已经看到页面。
 
 如果 agent 的 shell 工具默认会阻塞到命令结束，就把命令放到可流式读取 stderr 的后台/PTY 会话，先读出 URL 发给用户，再继续等待同一个进程；不要新建第二个任务。
