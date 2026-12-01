@@ -90,13 +90,12 @@ gd-painter upscale --project <project-id> --task <task-id> --index 0 --method kl
 ```sh
 mkdir -p ~/.agents/skills
 cp -R skills/gd-painter ~/.agents/skills/
-cp -R skills/update-gd-painter ~/.agents/skills/
 ```
 
-以后从 GitHub 更新已安装的 GD Painter skill：
+Skill 目录里自带更新脚本。以后从 GitHub 更新已安装的 GD Painter skill：
 
 ```sh
-node ~/.agents/skills/update-gd-painter/scripts/update.mjs
+node ~/.agents/skills/gd-painter/scripts/update.mjs
 ```
 
 更新器会自动查找 `$CODEX_HOME/skills`、`~/.codex/skills`、`~/.agents/skills` 下的 `gd-painter`，拉取最新 `main`，并把旧版本备份为 `gd-painter.bak-<timestamp>`。

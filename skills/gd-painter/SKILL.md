@@ -1,6 +1,6 @@
 ---
 name: gd-painter
-description: Generate or edit images with the GD Painter CLI. Use when the user asks an agent to create images, edit reference images, use a GD Painter prompt preset, query an image task, or upscale an existing result through GD Painter.
+description: Generate or edit images with the GD Painter CLI. Use when the user asks an agent to create images, edit reference images, choose a generation model, use a GD Painter prompt preset, query an image task, upscale an existing result through GD Painter, or update this skill to the latest version.
 ---
 
 # GD Painter
@@ -90,3 +90,21 @@ gd-painter upscale --project <project-id> --task <task-id> --index 0 --method kl
 - `429`：上游限流，等待后重试。
 
 提交生图可能需要付费。网络错误时不要假设任务未创建；先用 `task` 查询，避免重复提交。
+
+## 更新这个 Skill
+
+用户要求更新或刷新 GD Painter skill，或 skill 说明与 CLI 行为不一致时，运行本目录下的更新脚本（`<SKILL_DIR>` 是这个 `SKILL.md` 所在目录）：
+
+```sh
+node "<SKILL_DIR>/scripts/update.mjs"
+```
+
+脚本会：
+
+1. 在 `$CODEX_HOME/skills`、`~/.codex/skills`、`~/.agents/skills` 下查找已安装的 `gd-painter`。
+2. 从 `https://github.com/aidenli/gd-painter-cli.git` 的 `main` 拉取最新 `skills/gd-painter`，整个目录覆盖已安装版本。
+3. 把旧版本改名为 `gd-painter.bak-<时间戳>` 保留；复制失败时自动回滚。
+
+如果 skill 装在其他位置，用 `--target "/自定义路径/gd-painter"` 指定。`--repo` 只用于可信镜像或测试仓库，不要指向不可信代码。脚本不会读取、打印或修改 API Key。
+
+更新完成后，提示用户新开对话或重新加载 skill，新的 `SKILL.md` 才会生效。
