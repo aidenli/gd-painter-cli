@@ -73,3 +73,42 @@ test('rolls back and fails when the new CLI cannot run', async () => {
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test('fresh machine: installs CLI and skill, links the command into a temp npm prefix', async () => {
+  const { base, repo, home } = await sandbox();
+  try {
+    await mkdir(home, { recursive: true });
+    const skill = path.join(home, 'agent-skills', 'gd-painter');
+    const prefix = path.join(base, 'npm-prefix');
+    const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: '', PATH: process.env.PATH, npm_config_prefix: prefix };
+    const { stdout } = await run(process.execPath, [updater, '--repo', repo, '--target', skill], { env });
+    const result = JSON.parse(stdout);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.warnings, []);
+    const cli = result.updated.clis[0];
+    assert.equal(cli.target, path.join(home, '.gd-painter', 'cli'));
+    assert.equal(cli.backup, null);
+    assert.equal(cli.models, 4);
+    assert.equal(cli.linked, true);
+    assert.match(await readFile(path.join(skill, 'SKILL.md'), 'utf8'), /name: gd-painter/);
+    const installed = process.platform === 'win32' ? path.join(prefix, 'gd-painter.cmd') : path.join(prefix, 'bin', 'gd-painter');
+    const listed = JSON.parse((await run(installed, ['models', 'list'], { shell: process.platform === 'win32' })).stdout);
+    assert.equal(listed.ok, true);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('warns when no skill location is known instead of guessing one', async () => {
+  const { base, repo, home } = await sandbox();
+  try {
+    await mkdir(home, { recursive: true });
+    const prefix = path.join(base, 'npm-prefix');
+    const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: '', npm_config_prefix: prefix };
+    const result = JSON.parse((await run(process.execPath, [updater, '--repo', repo], { env })).stdout);
+    assert.equal(result.updated.skills.length, 0);
+    assert.match(result.warnings[0], /--target/);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * 模块：GD Painter 更新器
- * 业务：从公开仓库的同一个提交同时更新已安装的 skill 和 CLI，并校验更新到位。
+ * 模块：GD Painter 安装/更新器（macOS、Linux、Windows）
+ * 业务：从公开仓库的同一个提交同时安装或更新 skill 和 CLI，并校验到位。
  * 核心：skill 与 CLI 版本必须一致，否则 skill 会引用 CLI 里不存在的命令；
+ *       没装 CLI 时装到固定目录并 `npm install -g`（npm 对目录建的是链接，所以不能放临时目录）；
  *       备份放在 skills 目录之外；复制后逐文件比对哈希，不一致则回滚并报错。
  *       只改 skill/CLI 目录，不读取或触碰 API Key 与用户配置。
  */
@@ -18,6 +19,11 @@ const DEFAULT_REPO = 'https://github.com/aidenli/gd-painter-cli.git';
 const DEFAULT_REF = 'main';
 const SKILL_NAME = 'gd-painter';
 const SKIP = new Set(['.git', '.DS_Store', 'node_modules']);
+const DEFAULT_CLI_DIR = path.join(os.homedir(), '.gd-painter', 'cli');
+
+// Windows 上 npm 是 npm.cmd，必须经过 shell；路径含空格时要自己加引号。
+const npm = (args, extra = {}) => run('npm', args, { shell: process.platform === 'win32', timeout: 180000, ...extra });
+const quote = value => (process.platform === 'win32' ? `"${value}"` : value);
 
 function option(name, fallback) {
   const index = process.argv.indexOf(name);
@@ -81,20 +87,37 @@ async function installedSkills() {
   return unique(found);
 }
 
-// CLI 安装位置：显式 --cli-target，其次是 PATH 与 ~/.grok/bin 上 gd-painter 指向的仓库根。
+// 可执行文件名：macOS/Linux 是无扩展名的软链接，Windows 的 npm 全局安装只生成 .cmd/.ps1 包装器。
+const EXECUTABLES = process.platform === 'win32' ? ['gd-painter.cmd', 'gd-painter.ps1', 'gd-painter'] : ['gd-painter'];
+
+// npm 全局目录里的 gd-painter-cli：`npm install -g .` 在 macOS/Linux 是指向源码的软链接，
+// 在 Windows 是目录内的真实副本；两种情况下 realpath 都能得到可更新的仓库根。
+async function npmGlobalCli() {
+  try {
+    const { stdout } = await npm(['root', '-g'], { timeout: 15000 });
+    const root = await realpath(path.join(stdout.trim(), 'gd-painter-cli'));
+    return (await exists(path.join(root, 'src', 'cli.mjs'))) ? [root] : [];
+  } catch {
+    return [];
+  }
+}
+
+// CLI 安装位置：显式 --cli-target，其次是 npm 全局目录，最后是 PATH 与 ~/.grok/bin 上 gd-painter 指向的仓库根。
 async function installedClis() {
   const explicit = options('--cli-target');
   if (explicit.length) return unique(explicit.map(value => path.resolve(value)));
-  const found = [];
+  const found = await npmGlobalCli();
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
   dirs.push(path.join(os.homedir(), '.grok', 'bin'));
   for (const dir of unique(dirs)) {
-    try {
-      const real = await realpath(path.join(dir, 'gd-painter'));
-      const root = path.dirname(path.dirname(real));
-      if (await exists(path.join(root, 'src', 'cli.mjs'))) found.push(root);
-    } catch {
-      // 该目录下没有 gd-painter 可执行文件。
+    for (const name of EXECUTABLES) {
+      try {
+        const real = await realpath(path.join(dir, name));
+        const root = path.dirname(path.dirname(real));
+        if (await exists(path.join(root, 'src', 'cli.mjs'))) found.push(root);
+      } catch {
+        // 该目录下没有这个可执行文件。
+      }
     }
   }
   return unique(found);
@@ -136,10 +159,22 @@ function backupPath(backupRoot, label) {
   return path.join(backupRoot, `${label}.bak-${stamp()}`);
 }
 
+// rename 不能跨磁盘（Windows 的 skills 目录可能与用户目录不在同一盘符），失败时改为复制后删除。
+async function move(from, to) {
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if (error.code !== 'EXDEV') throw error;
+    await cp(from, to, { recursive: true });
+    await rm(from, { recursive: true, force: true });
+  }
+}
+
 async function replace(source, target, backupRoot, label, verify) {
   const previous = await exists(target);
   const backup = previous ? backupPath(backupRoot, label) : null;
-  if (previous) await rename(target, backup);
+  if (previous) await move(target, backup);
+  await mkdir(path.dirname(target), { recursive: true });
   try {
     await cp(source, target, { recursive: true, filter: file => !SKIP.has(path.basename(file)) });
     if (!sameDigest(await digest(source), await digest(target))) {
@@ -150,7 +185,7 @@ async function replace(source, target, backupRoot, label, verify) {
     return { target, backup, ...(checked === undefined ? {} : { models: checked }) };
   } catch (error) {
     await rm(target, { recursive: true, force: true });
-    if (previous) await rename(backup, target);
+    if (previous) await move(backup, target);
     throw error;
   }
 }
@@ -165,14 +200,31 @@ async function selfCheck(root) {
   return parsed.models.length;
 }
 
+// 把固定目录里的 CLI 注册成全局命令。失败不算安装失败：`node <目录>/bin/gd-painter.mjs` 始终可用。
+async function linkGlobal(target) {
+  try {
+    await npm(['install', '-g', quote(target)]);
+    const { stdout } = await npm(['prefix', '-g'], { timeout: 15000 });
+    const prefix = stdout.trim();
+    const binDir = process.platform === 'win32' ? prefix : path.join(prefix, 'bin');
+    const normalize = value => (process.platform === 'win32' ? value.toLowerCase() : value);
+    const onPath = (process.env.PATH || '').split(path.delimiter).some(dir => normalize(dir) === normalize(binDir));
+    return { linked: true, bin_dir: binDir, on_path: onPath };
+  } catch (error) {
+    const reason = String(error.stderr || error.message).trim().split('\n').slice(-3).join(' ');
+    return { linked: false, link_error: reason };
+  }
+}
+
 async function main() {
   const repo = option('--repo', DEFAULT_REPO);
   const ref = option('--ref', DEFAULT_REF);
   const skills = await installedSkills();
-  const clis = await installedClis();
-  if (!skills.length && !clis.length) {
-    throw new Error('未找到已安装的 gd-painter skill 或 CLI。请先安装，或用 --target / --cli-target 指定位置。');
-  }
+  const found = await installedClis();
+  // 没装 CLI 就装到固定目录；skill 没装且没给 --target 时只能提示，因为各 agent 的 skills 目录不同。
+  const clis = found.length ? found : [DEFAULT_CLI_DIR];
+  const warnings = [];
+  if (!skills.length) warnings.push('未找到已安装的 skill；用 --target "<agent 的 skills 目录>/gd-painter" 指定安装位置。');
 
   const temp = await mkdtemp(path.join(os.tmpdir(), 'gd-painter-update-'));
   const clone = path.join(temp, 'repo');
@@ -189,10 +241,14 @@ async function main() {
     const updated = { skills: [], clis: [] };
     // 先更新 CLI：skill 引用的命令必须已经存在。任一步失败都会回滚该目录并终止。
     for (const target of clis) {
-      updated.clis.push(await replace(clone, target, backupRoot, path.basename(target), selfCheck));
+      const fresh = !(await exists(target));
+      const entry = await replace(clone, target, backupRoot, path.basename(target), selfCheck);
+      entry.run = `node ${quote(path.join(target, 'bin', 'gd-painter.mjs'))}`;
+      if (fresh) Object.assign(entry, await linkGlobal(target));
+      updated.clis.push(entry);
     }
     for (const target of skills) updated.skills.push(await replace(skillSource, target, backupRoot, SKILL_NAME));
-    console.log(JSON.stringify({ ok: true, repo, ref, commit: commit.trim(), backup_root: backupRoot, updated }, null, 2));
+    console.log(JSON.stringify({ ok: true, repo, ref, commit: commit.trim(), backup_root: backupRoot, updated, warnings }, null, 2));
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

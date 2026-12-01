@@ -7,14 +7,25 @@
 1. 账号由管理员邀请创建，项目不开放注册。
 2. 登录 https://gdai.site/settings 。
 3. 打开「API Keys」，创建名为 `AI Agent` 的 key。
-4. 复制完整的 `gdp_...`，安装 CLI 后直接运行第一次生图：
+4. 复制完整的 `gdp_...`，安装 CLI 后直接运行第一次生图。
+
+安装需要 Node 18+ 和 Git。macOS：
 
 ```sh
-git clone https://github.com/aidenli/gd-painter-cli.git
-cd gd-painter-cli
-npm install -g .
+git clone --depth 1 https://github.com/aidenli/gd-painter-cli.git "$TMPDIR/gdp-cli"
+node "$TMPDIR/gdp-cli/skills/gd-painter/scripts/update.mjs" --target ~/.agents/skills/gd-painter
 gd-painter generate --prompt "产品摄影，浅灰背景，柔和棚拍光"
 ```
+
+Windows PowerShell：
+
+```powershell
+git clone --depth 1 https://github.com/aidenli/gd-painter-cli.git "$env:TEMP\gdp-cli"
+node "$env:TEMP\gdp-cli\skills\gd-painter\scripts\update.mjs" --target "$env:USERPROFILE\.agents\skills\gd-painter"
+gd-painter generate --prompt "产品摄影，浅灰背景，柔和棚拍光"
+```
+
+这个脚本会把 CLI 装到 `~/.gd-painter/cli`（Windows 是 `%USERPROFILE%\.gd-painter\cli`）并注册 `gd-painter` 命令，同时安装 skill。如果输出里 `on_path` 是 `false`，把 `bin_dir` 加入 `PATH`，或直接使用输出里 `run` 字段的完整命令。
 
 首次缺少 API Key 时，`generate/edit` 会自动启动只监听 `127.0.0.1` 的临时页面并尝试打开浏览器。CLI 会把地址打印成 `GD_PAINTER_SETUP_URL=http://127.0.0.1:...`；即使浏览器没有自动打开，也可以手动访问这个地址。页面固定使用 `https://gdai.site/api`，只填写 API Key；验证成功后自动保存、关闭页面，并继续执行原来的生图命令，不需要先运行 `gd-painter setup`。
 
@@ -85,20 +96,15 @@ gd-painter upscale --project <project-id> --task <task-id> --index 0 --method kl
 
 ## Agent Skill
 
-把 `skills/gd-painter` 复制到你的 agent 技能目录，例如：
-
-```sh
-mkdir -p ~/.agents/skills
-cp -R skills/gd-painter ~/.agents/skills/
-```
-
-Skill 目录里自带更新脚本。以后从 GitHub 一起更新已安装的 GD Painter skill 和 CLI：
+安装和更新是同一个脚本，skill 和 CLI 一起处理，macOS 与 Windows 通用。首次安装见上面的“第一次使用”；以后更新：
 
 ```sh
 node ~/.agents/skills/gd-painter/scripts/update.mjs
 ```
 
-更新器会自动查找各 agent 的 skill 目录（`$CODEX_HOME`、`~/.codex`、`~/.agents`、`~/.grok`、`~/.claude`、`~/.workbuddy`、magpie）和 `PATH` 上 `gd-painter` 指向的 CLI，从 `main` 的同一个提交一起更新。先更新 CLI 并运行 `models list` 自检，再更新 skill，复制后逐文件校验哈希；任一步失败自动回滚并以非 0 退出。旧版本备份在 `~/.gd-painter-backups/`。
+Windows PowerShell 把路径换成 `$env:USERPROFILE\.agents\skills\gd-painter\scripts\update.mjs`。
+
+更新器会自动查找各 agent 的 skill 目录（`$CODEX_HOME`、`~/.codex`、`~/.agents`、`~/.grok`、`~/.claude`、`~/.workbuddy`、magpie）和 CLI（npm 全局目录、`PATH`、`~/.grok/bin`），从 `main` 的同一个提交一起处理。先更新 CLI 并运行 `models list` 自检，再更新 skill，复制后逐文件校验哈希；任一步失败自动回滚并以非 0 退出。旧版本备份在 `~/.gd-painter-backups/`。完整的 Agent 引导步骤在 `skills/gd-painter/SKILL.md` 的“安装与更新”一节。
 
 Skill 会要求 agent：
 
