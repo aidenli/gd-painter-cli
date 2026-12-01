@@ -92,13 +92,13 @@ mkdir -p ~/.agents/skills
 cp -R skills/gd-painter ~/.agents/skills/
 ```
 
-Skill 目录里自带更新脚本。以后从 GitHub 更新已安装的 GD Painter skill：
+Skill 目录里自带更新脚本。以后从 GitHub 一起更新已安装的 GD Painter skill 和 CLI：
 
 ```sh
 node ~/.agents/skills/gd-painter/scripts/update.mjs
 ```
 
-更新器会自动查找 `$CODEX_HOME/skills`、`~/.codex/skills`、`~/.agents/skills` 下的 `gd-painter`，拉取最新 `main`，并把旧版本备份为 `gd-painter.bak-<timestamp>`。
+更新器会自动查找各 agent 的 skill 目录（`$CODEX_HOME`、`~/.codex`、`~/.agents`、`~/.grok`、`~/.claude`、`~/.workbuddy`、magpie）和 `PATH` 上 `gd-painter` 指向的 CLI，从 `main` 的同一个提交一起更新。先更新 CLI 并运行 `models list` 自检，再更新 skill，复制后逐文件校验哈希；任一步失败自动回滚并以非 0 退出。旧版本备份在 `~/.gd-painter-backups/`。
 
 Skill 会要求 agent：
 

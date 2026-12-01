@@ -91,20 +91,22 @@ gd-painter upscale --project <project-id> --task <task-id> --index 0 --method kl
 
 提交生图可能需要付费。网络错误时不要假设任务未创建；先用 `task` 查询，避免重复提交。
 
-## 更新这个 Skill
+## 更新 Skill 和 CLI
 
-用户要求更新或刷新 GD Painter skill，或 skill 说明与 CLI 行为不一致时，运行本目录下的更新脚本（`<SKILL_DIR>` 是这个 `SKILL.md` 所在目录）：
+用户要求更新 GD Painter，或出现 `未知命令`、`不支持的模型` 等 skill 说明与 CLI 行为不一致的报错时，**先更新再重试**，不要换别的办法绕过。运行本目录下的更新脚本（`<SKILL_DIR>` 是这个 `SKILL.md` 所在目录）：
 
 ```sh
 node "<SKILL_DIR>/scripts/update.mjs"
 ```
 
-脚本会：
+skill 和 CLI 必须同版本，脚本会从 `https://github.com/aidenli/gd-painter-cli.git` 的 `main` 的同一个提交里一起更新：
 
-1. 在 `$CODEX_HOME/skills`、`~/.codex/skills`、`~/.agents/skills` 下查找已安装的 `gd-painter`。
-2. 从 `https://github.com/aidenli/gd-painter-cli.git` 的 `main` 拉取最新 `skills/gd-painter`，整个目录覆盖已安装版本。
-3. 把旧版本改名为 `gd-painter.bak-<时间戳>` 保留；复制失败时自动回滚。
+1. 查找已安装的 skill：`$CODEX_HOME/skills`、`~/.codex/skills`、`~/.agents/skills`、`~/.grok/skills`、`~/.claude/skills`、`~/.workbuddy/skills`、`~/.config/magpie/library/skills`。
+2. 查找已安装的 CLI：`PATH` 和 `~/.grok/bin` 上 `gd-painter` 指向的目录。
+3. 先更新 CLI 并真实运行一次 `models list` 自检，再更新 skill。每个目录复制后逐文件比对哈希。
+4. 任一步失败都会回滚该目录并以非 0 退出码报错；成功时输出 JSON，含 `commit`、各目录路径和备份位置。
+5. 旧版本备份在 `~/.gd-painter-backups/`，不会留在 skills 目录里。
 
-如果 skill 装在其他位置，用 `--target "/自定义路径/gd-painter"` 指定。`--repo` 只用于可信镜像或测试仓库，不要指向不可信代码。脚本不会读取、打印或修改 API Key。
+装在其他位置时，用 `--target "/自定义路径/gd-painter"` 指定 skill、`--cli-target "/自定义路径/gd-painter-cli"` 指定 CLI。`--repo` 只用于可信镜像或测试仓库，不要指向不可信代码。脚本不会读取、打印或修改 API Key 和用户配置。
 
-更新完成后，提示用户新开对话或重新加载 skill，新的 `SKILL.md` 才会生效。
+必须检查输出里的 `ok` 为 `true`，才能说“已更新”。更新完成后，提示用户新开对话或重新加载 skill，新的 `SKILL.md` 才会生效。
