@@ -28,6 +28,8 @@ gd-painter status
 
 说明：npm 包尚未发布；发布后可直接使用 `npm install -g gd-painter-cli` 或 `npx gd-painter-cli`。
 
+飞书 Work 的真实操作演示见 [从登录到第一张图](https://github.com/aidenli/gd-painter-cli/blob/main/docs/feishu-work-onboarding.md)。
+
 配置会写入：
 
 - macOS/Linux：`~/.config/gd-painter/config.json`
