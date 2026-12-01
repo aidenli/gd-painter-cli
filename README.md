@@ -60,6 +60,10 @@ gd-painter generate --prompt "产品摄影，浅灰背景，柔和棚拍光" --o
 # 使用系统提示词预设
 gd-painter generate --preset character-sheet --prompt "换成蓝衣服" --output sheet.png
 
+# 查看可用模型并指定模型
+gd-painter models list
+gd-painter generate --prompt "产品摄影" --model nano-banana-2.1-lowprice --output result.png
+
 # 参考图编辑
 gd-painter edit --image ./input.png --prompt "把背景换成浅灰色" --output edited.png
 

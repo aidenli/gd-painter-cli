@@ -279,12 +279,72 @@ test('generate submits a preset task and returns result JSON', async () => {
     });
     assert.equal(taskPayload.recipeId, 'character-sheet');
     assert.equal(taskPayload.prompt, '补充蓝衣服');
+    assert.equal(taskPayload.model, 'sunburst');
+    assert.equal(taskPayload.provider, undefined);
     const result = JSON.parse(stdout);
     assert.equal(result.ok, true);
     assert.equal(result.task_id, 'task-1');
     assert.equal(result.project_id, 'project-1');
   } finally {
     await close(mock.server);
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('models list works without an API key', async () => {
+  const home = await tempHome();
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [bin, 'models', 'list'], { env: { ...process.env, HOME: home } });
+    const result = JSON.parse(stdout);
+    assert.deepEqual(result.models.map(item => item.name), [
+      'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.6-lowprice', 'nano-banana-2.1-lowprice',
+    ]);
+    assert.equal(result.models.filter(item => item.default).length, 1);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('generate maps a display model name to model id and provider', async () => {
+  const home = await tempHome();
+  let taskPayload;
+  const mock = await listen(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/projects/cli') return res.end(JSON.stringify({ code: 0, data: { id: 'project-1' } }));
+    taskPayload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    res.end(JSON.stringify({ code: 0, data: { id: 'task-1', status: 'queued' } }));
+  });
+  try {
+    await execFileAsync(process.execPath, [
+      bin, 'generate', '--prompt', '茶壶', '--model', 'nano-banana-2.1-lowprice', '--no-wait',
+    ], { env: { ...process.env, HOME: home, GD_PAINTER_API_KEY: 'gdp_test_key_123456', GD_PAINTER_BASE_URL: mock.baseUrl } });
+    assert.equal(taskPayload.model, 'zhenzhen-image-nb-2.1-lowprice');
+    assert.equal(taskPayload.provider, 'seedance');
+  } finally {
+    await close(mock.server);
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('unknown models and unsupported reference images fail before any request', async () => {
+  const home = await tempHome();
+  const env = { ...process.env, HOME: home, GD_PAINTER_API_KEY: 'gdp_test_key_123456', GD_PAINTER_BASE_URL: 'http://127.0.0.1:9' };
+  try {
+    await assert.rejects(execFileAsync(process.execPath, [bin, 'generate', '--prompt', 'x', '--model', 'nope'], { env }), error => {
+      assert.equal(error.code, 2);
+      assert.match(error.stderr, /不支持的模型/);
+      return true;
+    });
+    await assert.rejects(execFileAsync(process.execPath, [
+      bin, 'edit', '--image', 'missing.png', '--prompt', 'x', '--model', 'gpt-image-2.6-lowprice',
+    ], { env }), error => {
+      assert.equal(error.code, 2);
+      assert.match(error.stderr, /不支持参考图/);
+      return true;
+    });
+  } finally {
     await rm(home, { recursive: true, force: true });
   }
 });

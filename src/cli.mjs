@@ -13,6 +13,14 @@ import { runWebSetup } from './setup-web.mjs';
 const VERSION = '0.1.0';
 const HELP_URL = 'https://gdai.site/settings';
 
+// shortcut: 模型目录内置在 CLI，服务端没有模型列表接口；服务端新增或下线模型时需同步这里。
+const MODELS = [
+  { name: 'gpt-image-2.6-sunburst', id: 'sunburst', default: true, references: true, note: '默认，侧重精细编辑' },
+  { name: 'gpt-image-2.6-flare', id: 'flare', references: true, note: '日常创作与快速迭代' },
+  { name: 'gpt-image-2.6-lowprice', id: 'zhenzhen-image-g-v2.6-lowprice', provider: 'seedance', references: false, note: '低价，仅文生图' },
+  { name: 'nano-banana-2.1-lowprice', id: 'zhenzhen-image-nb-2.1-lowprice', provider: 'seedance', references: true, note: '低价，支持参考图' },
+];
+
 class CliError extends Error {
   constructor(message, { exitCode = 1, code = 'ERROR', details = {} } = {}) {
     super(message);
@@ -91,10 +99,11 @@ function printHelp() {
   gd-painter task --project <id> [--task <id>]
                                            查询任务
   gd-painter presets list                  查看系统提示词预设
+  gd-painter models list                   查看可用生图模型
 
 常用选项：
   --preset <id>          系统预设 id（例如 character-sheet）
-  --model <name>         flare / sunburst
+  --model <name>         生图模型，用 gd-painter models list 查看；默认 gpt-image-2.6-sunburst
   --resolution <size>    1k / 2k
   --aspect-ratio <ratio> auto / 1:1 / 3:4 / 16:9 ...
   --output-format <fmt>  jpg / jpeg / png / webp
@@ -227,43 +236,59 @@ async function submitTask(config, projectId, payload, options) {
   await printTaskResult(done, projectId, options);
 }
 
-function basePayload(projectId, options, inputAssetIds) {
+function basePayload(projectId, options, inputAssetIds, model) {
   const payload = {
     projectId,
     idempotencyKey: value(options, 'idempotency-key') || randomUUID(),
     intent: 'create_image',
     prompt: value(options, 'prompt', ''),
     inputAssetIds,
-    model: value(options, 'model', 'sunburst'),
+    model: model.id,
     resolution: value(options, 'resolution', '1k'),
     aspectRatio: value(options, 'aspect-ratio', 'auto'),
     outputFormat: value(options, 'output-format', 'jpg'),
   };
+  if (model.provider) payload.provider = model.provider;
   const preset = value(options, 'preset');
   if (preset) payload.recipeId = preset;
   return payload;
 }
 
+// 同时接受展示名（gpt-image-2.6-flare）、短名（flare）和上游模型 ID。
+function resolveModel(input) {
+  if (!input) return MODELS.find(item => item.default);
+  const found = MODELS.find(item => item.name === input || item.id === input);
+  if (!found) {
+    throw new CliError(`不支持的模型：${input}。可用模型：${MODELS.map(item => item.name).join('、')}。`, { exitCode: 2, code: 'INVALID_ARGUMENT' });
+  }
+  return found;
+}
+
 async function generateCommand(options) {
+  const model = resolveModel(value(options, 'model'));
   const config = await ensureCredentials(options);
   if (!value(options, 'prompt') && !value(options, 'preset')) {
     throw new CliError('generate 需要 --prompt 或 --preset。', { exitCode: 2, code: 'INVALID_ARGUMENT' });
   }
   const projectId = await projectIdFor(config, options);
-  await submitTask(config, projectId, basePayload(projectId, options, []), options);
+  await submitTask(config, projectId, basePayload(projectId, options, [], model), options);
 }
 
 async function editCommand(options) {
-  const config = await ensureCredentials(options);
   const images = values(options, 'image');
   if (!images.length) throw new CliError('edit 至少需要一个 --image。', { exitCode: 2, code: 'INVALID_ARGUMENT' });
+  const model = resolveModel(value(options, 'model'));
+  if (!model.references) {
+    throw new CliError(`${model.name} 不支持参考图，请换一个模型（gd-painter models list）。`, { exitCode: 2, code: 'INVALID_ARGUMENT' });
+  }
+  const config = await ensureCredentials(options);
   if (!value(options, 'prompt') && !value(options, 'preset')) {
     throw new CliError('edit 需要 --prompt 或 --preset。', { exitCode: 2, code: 'INVALID_ARGUMENT' });
   }
   const projectId = await projectIdFor(config, options);
   const inputAssetIds = [];
   for (const image of images) inputAssetIds.push(await upload(config, projectId, image));
-  await submitTask(config, projectId, basePayload(projectId, options, inputAssetIds), options);
+  await submitTask(config, projectId, basePayload(projectId, options, inputAssetIds, model), options);
 }
 
 async function upscaleCommand(options) {
@@ -331,7 +356,15 @@ async function main(argv) {
   if (command === 'upscale') return upscaleCommand(options);
   if (command === 'task') return taskCommand(options);
   if (command === 'presets') return presetsCommand(options);
+  if (command === 'models') return modelsCommand();
   throw new CliError(`未知命令：${command}`, { exitCode: 2, code: 'UNKNOWN_COMMAND' });
+}
+
+function modelsCommand() {
+  console.log(JSON.stringify({
+    ok: true,
+    models: MODELS.map(({ name, default: isDefault = false, references, note }) => ({ name, default: isDefault, references, note })),
+  }, null, 2));
 }
 
 export async function run(argv) {

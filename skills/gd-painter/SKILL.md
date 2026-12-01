@@ -46,6 +46,19 @@ gd-painter generate --prompt "产品摄影，浅灰背景，柔和棚拍光" --o
 gd-painter edit --image ./input.png --prompt "把背景换成浅灰色" --output edited.png
 ```
 
+## 选择模型
+
+用户问“有哪些模型”或要求指定模型时，先列出当前支持的模型，再用 `--model` 传展示名：
+
+```sh
+gd-painter models list
+gd-painter generate --prompt "产品摄影" --model nano-banana-2.1-lowprice --output result.png
+```
+
+- 不传 `--model` 时使用 `gpt-image-2.6-sunburst`。
+- 输出里的 `references` 为 `false` 的模型不支持参考图，不要用于 `edit`。
+- 用户没有指定模型时不要擅自切换；用户指定的名字不在列表里时，把列表发给用户让其选择。
+
 系统预设可以用 `--preset character-sheet`。个人预设只有用户自己可用；知道预设 id 时也可以传给 `--preset`。
 
 需要多张参考图时重复 `--image`，最多 9 张。
